@@ -1,10 +1,9 @@
 ﻿//! Обновления: Light Browser сам узнаёт о новом релизе и предлагает обновиться.
 //!
-//! Номер последней версии берём из перенаправления `releases/latest` →
-//! `releases/tag/vX.Y.Z`: это обычная страница GitHub, а не API, поэтому лимита
-//! запросов нет, и кроме номера версии ничего не скачивается. Сеть — через
-//! системный `curl` (есть в Windows 10 и 11 и почти в любом Linux): своего
-//! HTTP-клиента в браузере нет, а тащить TLS ради пары запросов тяжело.
+//! Номер последней версии — из GitHub API `releases/latest` (`tag_name`).
+//! Страница `github.com/.../releases/latest` без заголовка Accept иногда
+//! редиректит на список релизов, а не на тег — из‑за этого проверка ломалась.
+//! Сеть — системный `curl` (Windows 10/11 и почти любой Linux).
 //!
 //! Windows: новый exe скачивается рядом с текущим, сверяется с SHA256SUMS.txt
 //! релиза и встаёт на его место. Работающий exe можно переименовать, но нельзя
@@ -568,19 +567,28 @@ fn beta_version(text: &str) -> Option<Version> {
         .filter(Version::is_beta)
 }
 
-/// Номер последнего релиза из адреса, куда GitHub перенаправляет `releases/latest`.
+/// Номер последнего релиза из GitHub API (`tag_name`).
 fn fetch_stable() -> Result<Version> {
+    let slug = REPO
+        .strip_prefix("https://github.com/")
+        .unwrap_or("VyacheslavBulka/light-browser");
     let out = curl()
-        .args(["--max-time", "30", "--output", NULL_DEVICE])
-        .args(["--write-out", "%{redirect_url}"])
-        .arg(format!("{}/releases/latest", base_url()))
+        .args(["--fail", "--location", "--max-time", "30"])
+        .args(["-H", "Accept: application/vnd.github+json"])
+        .args(["-H", "User-Agent: LightBrowser-updater"])
+        .arg(format!("https://api.github.com/repos/{slug}/releases/latest"))
         .output()
         .context("не удалось запустить curl")?;
     if !out.status.success() {
         return Err(curl_error(&out));
     }
-    let target = String::from_utf8_lossy(&out.stdout);
-    version_from_tag_url(target.trim()).ok_or_else(|| anyhow!("GitHub не назвал последнюю версию"))
+    let text = String::from_utf8_lossy(&out.stdout);
+    version_from_api_json(&text).ok_or_else(|| anyhow!("GitHub не назвал последнюю версию"))
+}
+
+fn version_from_api_json(text: &str) -> Option<Version> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    Version::parse(v.get("tag_name")?.as_str()?)
 }
 
 fn version_from_tag_url(url: &str) -> Option<Version> {
@@ -991,6 +999,16 @@ mod tests {
             None
         );
         assert_eq!(version_from_tag_url(""), None);
+    }
+
+    #[test]
+    fn reads_tag_from_api_json() {
+        assert_eq!(
+            version_from_api_json(r#"{"tag_name":"v0.6.0","name":"Light Browser 0.6.0"}"#),
+            Some(v(0, 6, 0))
+        );
+        assert_eq!(version_from_api_json("{}"), None);
+        assert_eq!(version_from_api_json("not json"), None);
     }
 
     #[test]
