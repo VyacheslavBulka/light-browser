@@ -104,6 +104,11 @@ const ASSETS: &[Asset] = &[
         bytes: include_bytes!("../../ui/newtab.js"),
     },
     Asset {
+        path: "/library.js",
+        mime: "text/javascript; charset=utf-8",
+        bytes: include_bytes!("../../ui/library.js"),
+    },
+    Asset {
         path: "/tabmenu.js",
         mime: "text/javascript; charset=utf-8",
         bytes: include_bytes!("../../ui/tabmenu.js"),

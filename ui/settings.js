@@ -101,9 +101,9 @@ function createPanels(ax) {
     { id: 'layout', icon: 'layout', title: 'Раскладка', desc: 'Где живут вкладки и сколько воздуха вокруг.' },
     { id: 'search', icon: 'sparkles', title: 'Поиск и ИИ', desc: 'Поисковая система, Google AI Mode и прокси только для ИИ.' },
     { id: 'translate', icon: 'translate', title: 'Перевод', desc: 'Страницы на других языках — в пару кликов.' },
-    { id: 'passwords', icon: 'lock', title: 'Пароли', desc: 'Сохранённые входы: просмотр, импорт CSV и автозаполнение.' },
+    { id: 'passwords', icon: 'lock', title: 'Пароли', desc: 'Сохранённые входы, генератор и автозаполнение.' },
     { id: 'memory', icon: 'cpu', title: 'Память', desc: 'Спящие вкладки не занимают ни мегабайта.' },
-    { id: 'data', icon: 'database', title: 'Данные', desc: 'Закладки и история из Chrome, Edge, Firefox и других браузеров.' },
+    { id: 'data', icon: 'database', title: 'Данные', desc: 'Закладки, история, реклама и расширения.' },
     { id: 'system', icon: 'monitor', title: 'Система', desc: 'Установка, обновления и браузер по умолчанию.' },
     { id: 'keys', icon: 'keyboard', title: 'Клавиши', desc: 'Привычные сочетания плюс пара своих.' },
   ];
@@ -116,7 +116,7 @@ function createPanels(ax) {
     ['Ctrl T', 'Новая вкладка'], ['Ctrl W', 'Закрыть вкладку'], ['Ctrl Shift T', 'Вернуть закрытую'],
     ['Ctrl Tab', 'Следующая вкладка'], ['Ctrl 1…9', 'Вкладка по номеру'], ['Ctrl L', 'Адресная строка'],
     ['Ctrl K', 'Панель ИИ'], ['Ctrl Enter', 'Спросить ИИ из адресной строки'], ['Alt Enter', 'Открыть в новой вкладке'],
-    ['Ctrl D', 'Закладка'], ['Ctrl J', 'Загрузки'], ['Ctrl F', 'Найти на странице'], ['F5', 'Обновить'], ['Alt ← →', 'Назад, вперёд'], ['Ctrl ,', 'Настройки'],
+    ['Ctrl D', 'Закладка'], ['Ctrl Shift B', 'Страница закладок'], ['Ctrl H', 'История'], ['Ctrl J', 'Загрузки'], ['Ctrl F', 'Найти на странице'], ['F5', 'Обновить'], ['Alt ← → / кнопки мыши', 'Назад, вперёд'], ['Ctrl ,', 'Настройки'],
     ['Ctrl Shift R', 'Обновить без кэша'], ['Ctrl + −', 'Масштаб'], ['Ctrl 0', 'Обычный масштаб'], ['Ctrl M', 'Выключить звук вкладки'],
     ['Колесо', 'Громкость вкладки — над её значком звука'],
     ['Ctrl P', 'Печать'], ['Ctrl U', 'Исходный код страницы'], ['F12', 'Инструменты разработчика'],
@@ -259,6 +259,21 @@ function createPanels(ax) {
           </div>
           <input id="pwFile" type="file" accept=".csv,text/csv" hidden>
         </div>
+        <h4>Генератор</h4>
+        <div class="card" data-kw="генератор пароль password generator создать случайный">
+          <div class="pw-gen">
+            <div class="pw-gen-out"><code id="pwGenOut">••••••••••••</code>
+              <button class="btn" data-act="pw-gen" type="button">Создать</button>
+              <button class="btn primary" data-act="pw-gen-copy" type="button">Копировать</button></div>
+            <div class="pw-gen-opts">
+              <label>Длина <input type="number" id="pwGenLen" min="8" max="64" value="16"></label>
+              <label><input type="checkbox" id="pwGenUpper" checked> A–Z</label>
+              <label><input type="checkbox" id="pwGenLower" checked> a–z</label>
+              <label><input type="checkbox" id="pwGenDigits" checked> 0–9</label>
+              <label><input type="checkbox" id="pwGenSymbols"> !@#$</label>
+            </div>
+          </div>
+        </div>
         <h4>Сохранённые <small id="pwCount" class="pw-count"></small></h4>
         <div class="card pw-tools">
           <div class="srow" data-kw="поиск пароль логин email сайт">
@@ -269,12 +284,32 @@ function createPanels(ax) {
         <div class="card" id="pwList"><div class="srow"><span class="sl"><b>Пока пусто</b><small>Войдите на сайт — Light Browser предложит сохранить пароль. Или импортируйте CSV.</small></span></div></div>
         <div class="note">${icon('lock')}<span>Пароли шифруются Windows DPAPI и лежат только у вас. На странице показываются входы для этого сайта и близких адресов (например .org и .ru одного сервиса).</span></div>`,
       data: `
+        <div class="card">
+          <div class="srow" data-kw="закладки bookmarks страница библиотека ctrl shift b">
+            <span class="sl"><b>Закладки</b><small>Все сохранённые адреса на одной странице (Ctrl+Shift+B)</small></span>
+            <span class="sc"><button class="btn" data-act="open-bookmarks" type="button">Открыть</button></span></div>
+          <div class="srow" data-kw="история history посещения ctrl h">
+            <span class="sl"><b>История</b><small>Недавние посещения (Ctrl+H)</small></span>
+            <span class="sc"><button class="btn" data-act="open-history" type="button">Открыть</button></span></div>
+          <div class="srow" data-kw="загрузки downloads файлы">
+            <span class="sl"><b>Загрузки</b><small>Скачанные файлы на странице</small></span>
+            <span class="sc"><button class="btn" data-act="open-downloads-page" type="button">Открыть</button></span></div>
+        </div>
         <div class="card imp-card">
           <div class="imp-head"><div class="hero-ic">${icon('download')}</div>
             <div class="hero-t"><b>Перенести из другого браузера</b><small>Закладки и история последнего профиля. Своя история Light Browser — файл history.lbh в профиле. Пароли — в разделе «Пароли».</small></div></div>
           <div id="impList"></div></div>
         <div class="card">
           ${row('Убирать метки слежки из ссылок', 'utm_*, fbclid, gclid, yclid и другие: сайт не узнает, откуда вы пришли. Формы и кнопку «Назад» это не трогает.', toggle('data-bkey', 'strip_tracking'), 'data-kw="utm приватность трекинг метки слежка"')}
+          ${row('Блокировать рекламу и трекеры', 'Режет запросы к известным рекламным и аналитическим доменам (в духе EasyList). Без подписки на списки.', toggle('data-bkey', 'adblock'), 'data-kw="реклама adblock трекер easylist блокировка"')}
+        </div>
+        <h4>Расширения</h4>
+        <div class="card" data-kw="расширения extensions chrome webview плагин addon">
+          ${row('Загружать расширения', 'Распакованные расширения Chromium из папки профиля. Нужен перезапуск Light Browser. Поддержка экспериментальная (WebView2).', toggle('data-bkey', 'extensions_enabled'), 'data-kw="расширения extensions chrome"')}
+          <div class="srow"><span class="sl"><b>Папка расширений</b><small id="extFolderNote">Каждая подпапка с manifest.json — одно расширение</small></span>
+            <span class="sc"><button class="btn" data-act="ext-folder" type="button">Открыть папку</button>
+            <button class="btn ghost" data-act="ext-refresh" type="button">Обновить</button></span></div>
+          <div class="ext-list" id="extList"><small style="color:var(--t3);padding:4px 2px">Пока пусто — положите распакованное расширение в папку</small></div>
         </div>
         <h4>Подмена для сайтов</h4><div class="card">
           <div class="srow col" data-kw="user agent юзер агент useragent ua браузер подмена маскировка мобильная версия"><span class="sl"><b>User-Agent</b><small id="uaNote"></small></span>${pickChips(AGENTS, 'data-ua', 'User-Agent')}<code class="ua-str" id="uaStr"></code></div>
@@ -342,7 +377,11 @@ function createPanels(ax) {
     $('#sscroll').scrollTop = 0;
     if (s.id === 'memory') ax.send({ cmd: 'memory_stats' });
     if (s.id === 'look') ax.send({ cmd: 'wallpaper_list' });
-    if (s.id === 'passwords') ax.send({ cmd: 'passwords_list' });
+    if (s.id === 'passwords') {
+      ax.send({ cmd: 'passwords_list' });
+      if (!$('#pwGenOut')?.dataset.ready) genPassword(false);
+    }
+    if (s.id === 'data') ax.send({ cmd: 'extensions_list' });
   }
 
   // Поиск по настройкам: показываем подходящие строки из всех разделов.
@@ -614,7 +653,9 @@ function createPanels(ax) {
       ax.B[el.dataset.bkey] = readVal(el);
       ax.saveSettings();
       ax.refresh();
-      if (el.dataset.bkey === 'force_dark' || el.dataset.bkey === 'gpu') ax.toast('Перезапустите Light Browser, чтобы применить');
+      if (el.dataset.bkey === 'force_dark' || el.dataset.bkey === 'gpu' || el.dataset.bkey === 'extensions_enabled') {
+        ax.toast('Перезапустите Light Browser, чтобы применить');
+      }
     }
   }
 
@@ -663,6 +704,24 @@ function createPanels(ax) {
       case 'mem-refresh': ax.send({ cmd: 'memory_stats' }); break;
       case 'wp-import': $('#wpFile')?.click(); break;
       case 'pw-import': $('#pwFile')?.click(); break;
+      case 'pw-gen': genPassword(true); break;
+      case 'pw-gen-copy': {
+        const t = $('#pwGenOut')?.textContent || '';
+        if (t && !t.includes('•')) { ax.copyText(t); ax.toast('Пароль скопирован'); }
+        else { genPassword(true); const n = $('#pwGenOut')?.textContent || ''; if (n) { ax.copyText(n); ax.toast('Пароль скопирован'); } }
+        break;
+      }
+      case 'open-bookmarks':
+        ax.send({ cmd: 'navigate', input: 'lightbrowser://bookmarks' });
+        break;
+      case 'open-history':
+        ax.send({ cmd: 'navigate', input: 'lightbrowser://history' });
+        break;
+      case 'open-downloads-page':
+        ax.send({ cmd: 'navigate', input: 'lightbrowser://downloads' });
+        break;
+      case 'ext-folder': ax.send({ cmd: 'extensions_folder' }); break;
+      case 'ext-refresh': ax.send({ cmd: 'extensions_list' }); break;
       case 'pw-reveal': {
         const id = b.dataset.id;
         if (!id) break;
@@ -917,8 +976,9 @@ function createPanels(ax) {
         const secret = shown
           ? `<code class="pw-val">${esc(shown)}</code>`
           : `<code class="pw-val muted">••••••••</code>`;
+        const fav = ax.favHtml ? ax.favHtml(e.origin || '') : '';
         return `<div class="srow pw-row" data-pw-id="${id}" data-kw="пароль ${esc(host)} ${esc(e.username || '')}">
-          <span class="sl"><b>${esc(host)}</b><small>${esc(e.username || 'без логина')} · ${esc(e.origin || '')}</small>${secret}</span>
+          <span class="sl"><span class="pw-fav">${fav}</span><b>${esc(host)}</b><small>${esc(e.username || 'без логина')} · ${esc(e.origin || '')}</small>${secret}</span>
           <span class="sc">
             <button class="btn ghost" data-act="pw-reveal" data-id="${id}" type="button">${shown ? 'Скрыть' : 'Показать'}</button>
             <button class="btn ghost" data-act="pw-copy" data-id="${id}" type="button">Копировать</button>
@@ -952,6 +1012,47 @@ function createPanels(ax) {
     if (!m.id || !m.password) return;
     pwShown[m.id] = m.password;
     renderPasswordList(pwEntries);
+  }
+
+  function genPassword(toast) {
+    const len = Math.min(64, Math.max(8, +$('#pwGenLen')?.value || 16));
+    const sets = [];
+    if ($('#pwGenUpper')?.checked) sets.push('ABCDEFGHJKLMNPQRSTUVWXYZ');
+    if ($('#pwGenLower')?.checked) sets.push('abcdefghijkmnopqrstuvwxyz');
+    if ($('#pwGenDigits')?.checked) sets.push('23456789');
+    if ($('#pwGenSymbols')?.checked) sets.push('!@#$%^&*-_=+?');
+    if (!sets.length) sets.push('abcdefghijkmnopqrstuvwxyz', '23456789');
+    const all = sets.join('');
+    const bytes = new Uint8Array(len);
+    crypto.getRandomValues(bytes);
+    // По одному символу из каждого набора — пароль не выродится в один класс.
+    const chars = Array.from({ length: len }, (_, i) => {
+      const pool = i < sets.length ? sets[i] : all;
+      return pool[bytes[i] % pool.length];
+    });
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = bytes[i] % (i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    const out = $('#pwGenOut');
+    if (out) {
+      out.textContent = chars.join('');
+      out.dataset.ready = '1';
+    }
+    if (toast) ax.toast('Пароль создан');
+  }
+
+  function onExtensions(m) {
+    const list = $('#extList');
+    const note = $('#extFolderNote');
+    if (note && m.folder) note.textContent = m.folder;
+    if (!list) return;
+    const items = Array.isArray(m.items) ? m.items : [];
+    if (!items.length) {
+      list.innerHTML = `<small style="color:var(--t3);padding:4px 2px">${m.enabled ? 'Папка пуста — положите распакованное расширение (с manifest.json)' : 'Включите загрузку расширений и перезапустите Light Browser'}</small>`;
+      return;
+    }
+    list.innerHTML = items.map((e) => `<div class="ext-row"><span class="sl"><b>${esc(e.name)}</b><small>${esc(e.version || '')} · ${esc(e.id)}</small></span></div>`).join('');
   }
 
   function onMemory(m) {
@@ -1337,5 +1438,5 @@ function createPanels(ax) {
     return many;
   }
 
-  return { open, hide, leave, close, isOpen, sync, openOnboarding, onImported, onInstalled, onSystem, importSoon, onReportInfo, onReported, onWallpapers, onMemory, onPasswordsImported, onPasswords, onPasswordRevealed };
+  return { open, hide, leave, close, isOpen, sync, openOnboarding, onImported, onInstalled, onSystem, importSoon, onReportInfo, onReported, onWallpapers, onMemory, onPasswordsImported, onPasswords, onPasswordRevealed, onExtensions };
 }

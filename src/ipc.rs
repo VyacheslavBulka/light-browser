@@ -134,6 +134,12 @@ pub struct SettingsIn {
     /// Убирать метки слежки из адресов. Нет поля — не менять.
     #[serde(default)]
     pub strip_tracking: Option<bool>,
+    /// Блокировать рекламу и трекеры. Нет поля — не менять.
+    #[serde(default)]
+    pub adblock: Option<bool>,
+    /// Расширения Chromium. Нет поля — не менять. Смена — после перезапуска.
+    #[serde(default)]
+    pub extensions_enabled: Option<bool>,
     /// Отправлять отчёты об ошибках. Нет поля — не менять.
     #[serde(default)]
     pub crash_reports: Option<bool>,
@@ -388,6 +394,24 @@ pub enum UiCmd {
     PasswordsAccept,
     /// Отклонить предложение сохранить.
     PasswordsDismiss,
+    /// Список закладок для страницы `lightbrowser://bookmarks`.
+    BookmarksList,
+    /// Убрать закладку со страницы закладок.
+    BookmarkRemove {
+        url: String,
+    },
+    /// Недавняя история для `lightbrowser://history`.
+    HistoryList,
+    /// Убрать одно посещение.
+    HistoryRemove {
+        url: String,
+    },
+    /// Очистить историю.
+    HistoryClear,
+    /// Список расширений в папке профиля.
+    ExtensionsList,
+    /// Открыть папку распакованных расширений.
+    ExtensionsFolder,
 }
 
 /// Разбирает и проверяет сообщение интерфейса.
@@ -421,6 +445,7 @@ fn validate(cmd: &UiCmd) -> Result<(), IpcError> {
         UiCmd::Ai { query: Some(q), .. } => short(q, MAX_INPUT, "query")?,
         UiCmd::Suggest { q } | UiCmd::Find { q, .. } => short(q, 2048, "query")?,
         UiCmd::HideSite { url, .. } => short(url, 2048, "site")?,
+        UiCmd::BookmarkRemove { url } | UiCmd::HistoryRemove { url } => short(url, 2048, "url")?,
         UiCmd::Hotkey { action } => short(action, 32, "hotkey")?,
         UiCmd::ThemeColors {
             window,
@@ -713,6 +738,21 @@ pub enum ToUi<'a> {
     PasswordOffer {
         origin: &'a str,
         username: &'a str,
+    },
+    /// Закладки для страницы библиотеки.
+    Bookmarks {
+        items: Vec<crate::storage::bookmarks::Bookmark>,
+    },
+    /// История для страницы библиотеки.
+    History {
+        items: Vec<crate::storage::history::Entry>,
+    },
+    /// Распакованные расширения в папке профиля.
+    Extensions {
+        enabled: bool,
+        items: Vec<crate::tabs::extensions::ExtInfo>,
+        #[serde(skip_serializing_if = "str::is_empty")]
+        folder: &'a str,
     },
 }
 

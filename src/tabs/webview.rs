@@ -37,9 +37,20 @@ pub fn styled<'a>(
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
-        builder
+        let builder = builder
             .with_theme(look.theme)
-            .with_additional_browser_args(browser_args(look.force_dark, proxy))
+            .with_additional_browser_args(browser_args(look.force_dark, proxy));
+        // Расширения: флаг и папка должны совпадать у всех webview одной папки данных.
+        if super::extensions::enabled() {
+            match super::extensions::dir() {
+                Some(path) => builder
+                    .with_browser_extensions_enabled(true)
+                    .with_extensions_path(path),
+                None => builder.with_browser_extensions_enabled(true),
+            }
+        } else {
+            builder
+        }
     };
     #[cfg(not(windows))]
     let builder = match proxy {
@@ -200,6 +211,7 @@ pub fn build_tab(
     super::popups::install(&webview);
     super::external::install(&webview, id, events.clone());
     super::tracking::install(&webview, id, events.clone());
+    super::adblock::install(&webview);
     super::fullscreen::install(&webview, super::fullscreen::Owner::Tab(id), events.clone());
     downloads::install(&webview, Some(id), events.clone());
     super::tools::watch_audio(&webview, id, events.clone());

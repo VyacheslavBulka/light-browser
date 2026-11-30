@@ -120,6 +120,34 @@ impl History {
         self.top_cache.get_mut().take();
     }
 
+    /// Недавние посещения: сначала самые свежие.
+    pub fn recent(&self, limit: usize) -> Vec<Entry> {
+        let mut entries = self.entries.clone();
+        entries.sort_by_key(|e| std::cmp::Reverse(e.last));
+        entries.truncate(limit);
+        entries
+    }
+
+    /// Убрать одно посещение из истории.
+    pub fn remove(&mut self, url: &str) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.url != url);
+        if self.entries.len() != before {
+            self.changed();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Очистить всю историю посещений.
+    pub fn clear(&mut self) {
+        if !self.entries.is_empty() {
+            self.entries.clear();
+            self.changed();
+        }
+    }
+
     /// Учитывает посещение. Записываются только http(s).
     pub fn record(&mut self, url: &str, title: &str) {
         if !(url.starts_with("https://") || url.starts_with("http://")) {

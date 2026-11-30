@@ -2,7 +2,7 @@
 ; Сборка: tools\build-installer.ps1  (нужен ISCC.exe)
 
 #define MyAppName "Light Browser"
-#define MyAppVersion "0.6.0"
+#define MyAppVersion "0.7.1"
 #define MyAppPublisher "Light Browser"
 #define MyAppURL "https://github.com/mylifeitsbest/light-browser"
 #define MyAppExeName "light-browser.exe"

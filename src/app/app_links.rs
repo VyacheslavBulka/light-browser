@@ -49,6 +49,11 @@ impl App {
         tracking::set_enabled(self.settings.strip_tracking);
     }
 
+    /// Блокировка рекламы и трекеров по списку доменов.
+    pub(super) fn sync_adblock(&self) {
+        crate::tabs::adblock::set_enabled(self.settings.adblock);
+    }
+
     /// Подмена User-Agent и Referer: новый выбор — сразу всем живым вкладкам.
     pub(super) fn sync_identity(&self) {
         if !identity::set(self.settings.identity()) {

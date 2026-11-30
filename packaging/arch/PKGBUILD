@@ -2,7 +2,7 @@
 # Имя `light-browser`, чтобы не путать с системой компьютерной алгебры Light Browser.
 pkgname=light-browser
 _repo=light-browser
-pkgver=0.6.0
+pkgver=0.7.1
 pkgrel=1
 pkgdesc='Лёгкий браузер на Rust: минимум памяти, DuckDuckGo и панель Google AI Mode'
 arch=('x86_64')

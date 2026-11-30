@@ -9,9 +9,16 @@
   const NEWTAB = 'lightbrowser://newtab';
   // Вкладка настроек: своего webview нет, пока она активна, интерфейс показывает лист настроек.
   const SETTINGS = 'lightbrowser://settings';
+  const LIB = {
+    'lightbrowser://bookmarks': true,
+    'lightbrowser://history': true,
+    'lightbrowser://downloads': true,
+  };
   const isSettings = (t) => !!t && t.url === SETTINGS;
+  const isLibrary = (t) => !!t && !!LIB[t.url];
+  const isInternal = (t) => !!t && (t.url === NEWTAB || t.url === SETTINGS || isLibrary(t));
   // Во вкладке открыта страница сайта, а не служебный экран Light Browser.
-  const isPage = (t) => !!t && t.url !== NEWTAB && t.url !== SETTINGS;
+  const isPage = (t) => !!t && !isInternal(t);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const darkScheme = matchMedia('(prefers-color-scheme: dark)');
 
@@ -125,6 +132,9 @@
   function favHtml(url) {
     const u = parseUrl(url);
     if (url === SETTINGS) return `<span class="fav set">${icon('sliders')}</span>`;
+    if (url === 'lightbrowser://bookmarks') return `<span class="fav set">${icon('star')}</span>`;
+    if (url === 'lightbrowser://history') return `<span class="fav set">${icon('clock')}</span>`;
+    if (url === 'lightbrowser://downloads') return `<span class="fav set">${icon('download')}</span>`;
     if (!u || url === NEWTAB) return `<span class="fav" style="--f:var(--s3)">${icon('spark')}</span>`;
     const host = u.hostname.replace(/^www\./, '');
     let h = 0;
@@ -355,6 +365,8 @@
         force_dark: !!B.force_dark,
         check_updates: B.check_updates !== false,
         strip_tracking: B.strip_tracking !== false,
+        adblock: B.adblock !== false,
+        extensions_enabled: !!B.extensions_enabled,
         crash_reports: B.crash_reports !== false,
         // Бета-версии отключены полностью.
         beta: false,
@@ -592,15 +604,29 @@
     sug: { input: (el) => updateSug(el), key: (e) => onOmniKey(e), hide: () => hideSug() },
     openSettings(section) { dl.close(); upd.close(); openSettings(section); },
   });
+  // ---------- библиотека (закладки / история / загрузки) ----------
+  let dlItems = [];
+  const library = createLibrary({
+    esc, send, favHtml, icon, fillIcons,
+    downloads: () => dlItems,
+  });
+
   function renderContent() {
     const t = activeTab();
     const nt = !t || t.url === NEWTAB;
+    const lib = isLibrary(t);
     const c = $('#content');
     c.classList.toggle('nt', nt);
-    const zz = !!t && !nt && (!!t.sleeping || !!t.waking);
+    const zz = !!t && !nt && !lib && (!!t.sleeping || !!t.waking);
     c.classList.toggle('zz', zz);
     if (zz) renderWaking(t);
-    newtab.render(nt, S.topSites);
+    if (lib) {
+      newtab.render(false, S.topSites);
+      library.render(t.url);
+    } else {
+      library.hide();
+      newtab.render(nt, S.topSites);
+    }
     if (S.active !== prevActive) {
       prevActive = S.active;
       if (nt && mode === 'url' && !overlayReasons.has('onb')) requestAnimationFrame(() => newtab.focus());
@@ -985,6 +1011,8 @@
     if (mod && c === 'KeyK') return 'toggle_ai';
     if (mod && c === 'KeyF') return 'find';
     if (mod && c === 'KeyD') return 'bookmark';
+    if (mod && e.shiftKey && c === 'KeyB') return 'lib_bookmarks';
+    if (mod && !e.shiftKey && c === 'KeyH') return 'lib_history';
     if (mod && c === 'KeyJ') return 'downloads';
     if ((mod && e.shiftKey && c === 'KeyR') || (c === 'F5' && (mod || e.shiftKey))) return 'hard_reload';
     if ((mod && c === 'KeyR') || c === 'F5') return 'reload';
@@ -1025,6 +1053,8 @@
       case 'find': startFind(); break;
       case 'settings': openSettings(); break;
       case 'downloads': if (!overlayReasons.has('onb')) dl.toggle(); break;
+      case 'lib_bookmarks': send({ cmd: 'navigate', input: 'lightbrowser://bookmarks' }); break;
+      case 'lib_history': send({ cmd: 'navigate', input: 'lightbrowser://history' }); break;
       default: send({ cmd: 'hotkey', action: a });
     }
   }
@@ -1037,6 +1067,7 @@
     PRESETS, ACCENTS,
     esc, send, toast, swap, ms, speed, setOverlay, copyText, setA, mergeAppearance,
     cssLoads, cssCut: () => cssCut,
+    favHtml: (u) => favHtml(u),
     system: () => SYS,
     update: () => upd.state(),
     translate: tr,
@@ -1090,7 +1121,7 @@
     settings(m) {
       const s = m.settings || {};
       A = { ...DEFAULTS, ...(isObj(s.appearance) ? s.appearance : {}) };
-      B = { double_search: s.double_search !== false, ai_proxy: s.ai_proxy || '', sleep_minutes: s.sleep_minutes ?? 5, live_tabs: s.live_tabs ?? 3, onboarded: !!s.onboarded, force_dark: !!s.force_dark, check_updates: s.check_updates !== false, strip_tracking: s.strip_tracking !== false, crash_reports: s.crash_reports !== false, beta: false, gpu: s.gpu || 'auto', search_engine: s.search_engine || 'duckduckgo', search_custom: s.search_custom || '', user_agent: s.user_agent || 'default', user_agent_custom: s.user_agent_custom || '', referer: s.referer || 'default', referer_custom: s.referer_custom || '' };
+      B = { double_search: s.double_search !== false, ai_proxy: s.ai_proxy || '', sleep_minutes: s.sleep_minutes ?? 5, live_tabs: s.live_tabs ?? 3, onboarded: !!s.onboarded, force_dark: !!s.force_dark, check_updates: s.check_updates !== false, strip_tracking: s.strip_tracking !== false, adblock: s.adblock !== false, extensions_enabled: !!s.extensions_enabled, crash_reports: s.crash_reports !== false, beta: false, gpu: s.gpu || 'auto', search_engine: s.search_engine || 'duckduckgo', search_custom: s.search_custom || '', user_agent: s.user_agent || 'default', user_agent_custom: s.user_agent_custom || '', referer: s.referer || 'default', referer_custom: s.referer_custom || '' };
       tr.onSettings(s.translate);
       applyAppearance();
       if (firstSettings) {
@@ -1132,7 +1163,10 @@
     system(m) { SYS = { ...SYS, ...(m.status || {}) }; panels.onSystem(); newtab.onSystem(); configureIsland(); },
     imported(m) { panels.onImported(m); newtab.onImported(m); },
     installed(m) { panels.onInstalled(m); },
-    downloads(m) { dl.onList(m); isl.onDownloads(m); },
+    downloads(m) { dlItems = Array.isArray(m.items) ? m.items : []; dl.onList(m); isl.onDownloads(m); library.onDownloads(); },
+    bookmarks(m) { library.onBookmarks(m); },
+    history(m) { library.onHistory(m); },
+    extensions(m) { panels.onExtensions(m); },
     download_progress(m) { dl.onProgress(m); isl.onProgress(m); },
     media(m) { isl.onMedia(m); },
     peek(m) { isl.onPeek(m); },

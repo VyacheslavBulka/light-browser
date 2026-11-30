@@ -71,8 +71,7 @@ impl Session {
 }
 
 fn is_restorable(url: &str) -> bool {
-    url == crate::tabs::omnibox::NEWTAB
-        || url == SETTINGS
+    crate::tabs::is_internal_url(url)
         || url.starts_with("https://")
         || url.starts_with("http://")
         || url.starts_with("file://")

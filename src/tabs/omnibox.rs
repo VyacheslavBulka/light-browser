@@ -237,10 +237,16 @@ pub fn resolve(input: &str) -> Option<Target> {
     if s == NEWTAB {
         return Some(Target::Url(NEWTAB.into()));
     }
+    if crate::tabs::is_internal_url(s) {
+        return Some(Target::Url(s.to_string()));
+    }
     if let Ok(u) = Url::parse(s) {
         match u.scheme() {
             "http" | "https" | "file" => return Some(Target::Url(u.into())),
             "about" if s == "about:blank" => return Some(Target::Url(s.into())),
+            "lightbrowser" if crate::tabs::is_internal_url(s) => {
+                return Some(Target::Url(s.to_string()));
+            }
             _ => {}
         }
     }

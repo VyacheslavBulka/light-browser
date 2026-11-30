@@ -36,9 +36,10 @@ use crate::{
     },
     system,
     tabs::{
-        SETTINGS, SETTINGS_TITLE, TabId, TabStore,
+        SETTINGS, SETTINGS_TITLE, TabId, TabStore, extensions,
         fullscreen::{self, Owner},
         identity::{Agent, Referer},
+        is_internal_url,
         omnibox::{self, NEWTAB},
         script,
         sleep::{self, PageState},
@@ -135,6 +136,7 @@ impl App {
         let zoom = zoom::State::load(&paths);
         let events = event_loop.create_proxy();
         let window = build_window(event_loop)?;
+        crate::ui::hotkeys::suppress_alt_menu(&window);
         #[cfg(target_os = "linux")]
         crate::ui::hotkeys::install_window(&window, events.clone());
         // Папку движок создал бы и сам, но на Linux — с открытыми правами.
@@ -145,6 +147,8 @@ impl App {
             eprintln!("пароли: не удалось починить id: {err:#}");
         }
         let mut context = WebContext::new(Some(paths.webview_data()));
+        // До первого webview: WebView2 фиксирует расширения при создании окружения.
+        extensions::init(&paths, settings.extensions_enabled);
         let force_dark = settings.force_dark;
         let ui_look = Look {
             background: ipc::parse_hex(&settings.colors.window).unwrap_or((20, 20, 24, 255)),
@@ -196,6 +200,7 @@ impl App {
             mini: None,
         };
         app.sync_tracking();
+        app.sync_adblock();
         app.sync_identity();
         app.restore_session(open);
         Ok(app)
@@ -671,8 +676,63 @@ impl App {
             UiCmd::PasswordsDismiss => {
                 self.password_offer = None;
             }
+            UiCmd::BookmarksList => self.push_bookmarks(),
+            UiCmd::BookmarkRemove { url } => {
+                if self.bookmarks.remove(&url) {
+                    if let Err(err) = self.bookmarks.save(&self.paths) {
+                        eprintln!("закладки не сохранены: {err:#}");
+                    }
+                    self.session_dirty = true;
+                    self.push_bookmarks();
+                    self.push_state();
+                }
+            }
+            UiCmd::HistoryList => self.push_history_page(),
+            UiCmd::HistoryRemove { url } => {
+                if self.history.remove(&url) {
+                    let _ = self.history.save_if_dirty(&self.paths);
+                    self.push_history_page();
+                    self.push_state();
+                }
+            }
+            UiCmd::HistoryClear => {
+                self.history.clear();
+                let _ = self.history.save_if_dirty(&self.paths);
+                self.push_history_page();
+                self.push_state();
+            }
+            UiCmd::ExtensionsList => self.push_extensions(),
+            UiCmd::ExtensionsFolder => {
+                if let Err(err) = extensions::open_folder() {
+                    let text = format!("Не удалось открыть папку: {err:#}");
+                    self.send(&ToUi::Toast { text: &text });
+                }
+            }
         }
         Ok(Flow::Continue)
+    }
+
+    fn push_bookmarks(&self) {
+        self.send(&ToUi::Bookmarks {
+            items: self.bookmarks.list(),
+        });
+    }
+
+    fn push_history_page(&self) {
+        self.send(&ToUi::History {
+            items: self.history.recent(500),
+        });
+    }
+
+    fn push_extensions(&self) {
+        let folder = extensions::dir()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        self.send(&ToUi::Extensions {
+            enabled: self.settings.extensions_enabled,
+            items: extensions::list(),
+            folder: &folder,
+        });
     }
 
     fn push_passwords(&self) {
@@ -932,7 +992,7 @@ impl App {
     }
 
     fn load_in_tab(&mut self, id: TabId, url: String) -> Result<()> {
-        if url == NEWTAB {
+        if is_internal_url(&url) {
             self.park_if_busy(id);
         }
         // Человек ушёл с просыпающейся страницы: новую показываем сразу.
@@ -940,9 +1000,14 @@ impl App {
         let Some(tab) = self.tabs.get_mut(id) else {
             return Ok(());
         };
-        if url == NEWTAB {
-            tab.url = url;
-            tab.title.clear();
+        if is_internal_url(&url) {
+            tab.url = url.clone();
+            tab.title = crate::tabs::internal_title(&url)
+                .unwrap_or("")
+                .to_string();
+            if url == NEWTAB {
+                tab.title.clear();
+            }
             tab.webview = None;
             tab.loading = false;
             tab.scroll = None;
@@ -1518,6 +1583,7 @@ impl App {
 
     fn save_settings(&mut self, mut incoming: ipc::SettingsIn) {
         let old_proxy = self.settings.ai_proxy.clone();
+        let old_ext = self.settings.extensions_enabled;
         let rejected = match proxy::parse(&incoming.ai_proxy) {
             Ok(_) => None,
             Err(err) => {
@@ -1551,8 +1617,17 @@ impl App {
                 (referer == Some(Referer::Custom) && self.settings.referer != Referer::Custom)
                     .then(|| "Свой Referer не подошёл: нужен адрес сайта".to_string())
             });
+        let ext_changed = self.settings.extensions_enabled != old_ext;
         self.sync_tracking();
+        self.sync_adblock();
+        // Окружение WebView2 подхватит флаг только после перезапуска.
+        extensions::set_enabled(self.settings.extensions_enabled);
         self.sync_identity();
+        if ext_changed {
+            self.send(&ToUi::Toast {
+                text: "Расширения применятся после перезапуска Light Browser",
+            });
+        }
         if self.settings.ai_proxy != old_proxy {
             self.apply_proxy_change();
         }
@@ -2267,6 +2342,7 @@ fn build_ui(
     // зарегистрированный — интерфейс создаётся раньше вкладок.
     let builder = downloads::attach(builder, events);
     let ui = tab_webview::build_child(builder, window).context("не удалось создать интерфейс")?;
+    crate::ui::hotkeys::install_ui(&ui);
     crate::reports::watch(&ui, crate::reports::Source::Ui);
     tab_webview::fill_window(&ui, full_bounds(window));
     Ok(ui)
@@ -2302,6 +2378,9 @@ fn resize_direction(edge: Edge) -> ResizeDirection {
 
 /// Пока страница не прислала заголовок — показываем домен.
 fn display_title(url: &str) -> String {
+    if let Some(title) = crate::tabs::internal_title(url) {
+        return title.to_string();
+    }
     Url::parse(url)
         .ok()
         .and_then(|u| {

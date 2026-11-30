@@ -971,5 +971,48 @@ button.trp-row .i{width:15px;height:15px;color:var(--t2)}
 .isl-pb i{display:block;height:100%;width:100%;background:#d6d6d6;border-radius:2px;transition:width calc(300ms*var(--k))}
 .isl.mini.dl .isl-pb i{background:#7ee08a}
 
+/* Библиотека: закладки / история / загрузки */
+.library{position:absolute;inset:0;z-index:4;padding:0;display:grid}
+.library[hidden]{display:none!important}
+.lib-card{height:100%;background:var(--s1);border-radius:calc(var(--r) + 10px);overflow:hidden;box-shadow:var(--shadow);display:flex;flex-direction:column;margin:var(--gap)}
+.lib-top{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);flex:none}
+.lib-ic{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:var(--s2);color:var(--acc);flex:none}
+.lib-ic .i{width:18px;height:18px}
+.lib-brand{display:flex;flex-direction:column;gap:1px;min-width:0}
+.lib-brand b{font-size:15px;line-height:1.2}
+.lib-brand small{color:var(--t3);font-size:11px}
+.lib-find{margin-left:auto;max-width:240px;flex:1}
+.lib-acts{display:flex;gap:6px;flex:none}
+.lib-body{flex:1;overflow:auto;padding:8px 10px 16px}
+.lib-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:calc(var(--r)*.85);transition:background var(--d1)}
+.lib-row:hover{background:var(--s2)}
+.lib-fav .fav{width:28px;height:28px;border-radius:8px;font-size:12px}
+.lib-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.lib-t b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lib-t small{color:var(--t3);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lib-a{display:flex;gap:4px;flex:none;opacity:.0;transition:opacity var(--d1)}
+.lib-row:hover .lib-a,.lib-a:focus-within{opacity:1}
+.lib-empty{padding:48px 24px;text-align:center;color:var(--t3)}
+.lib-empty b{display:block;color:var(--t2);margin-bottom:6px;font-size:15px}
+
+/* Генератор паролей */
+.pw-gen{display:flex;flex-direction:column;gap:10px}
+.pw-gen-out{display:flex;gap:8px;align-items:center}
+.pw-gen-out code{flex:1;min-width:0;padding:8px 12px;border-radius:calc(var(--r)*.75);background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);font:13px/1.4 ui-monospace,"Cascadia Code",Consolas,monospace;user-select:all;word-break:break-all}
+.pw-gen-opts{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;font-size:12px;color:var(--t2)}
+.pw-gen-opts label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.pw-gen-opts input[type=range]{width:120px}
+.pw-gen-opts input[type=number]{width:56px;height:28px;padding:0 6px;border:0;border-radius:6px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.pw-row .pw-fav{margin-right:10px;flex:none}
+.pw-row .pw-fav .fav{width:28px;height:28px;border-radius:8px;font-size:12px}
+.pw-row .sl{display:flex;flex-wrap:wrap;align-items:flex-start;gap:2px 0}
+.pw-row .sl > .pw-fav{align-self:center}
+.pw-row .sl > b,.pw-row .sl > small,.pw-row .sl > .pw-val{flex:1 1 100%}
+
+.ext-list{display:flex;flex-direction:column;gap:2px}
+.ext-row{display:flex;align-items:center;gap:10px;padding:8px 4px}
+.ext-row b{font-size:13px}
+.ext-row small{color:var(--t3)}
+
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 @media (prefers-reduced-motion:reduce){:root{--k:0}}

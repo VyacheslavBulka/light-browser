@@ -25,7 +25,7 @@ mod wallpaper;
 
 use anyhow::Result;
 use tao::{
-    event::{Event, WindowEvent},
+    event::{ElementState, Event, MouseButton, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder},
 };
 
@@ -109,6 +109,24 @@ fn run() -> Result<()> {
                 WindowEvent::Moved(_) => {
                     app.on_moved();
                     app::Flow::Continue
+                }
+                // Боковые кнопки мыши (назад / вперёд). WebView2 часто съедает их сам;
+                // если событие дошло до окна — обрабатываем как Alt+←/→.
+                WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    button,
+                    ..
+                } => {
+                    let action = match button {
+                        MouseButton::Other(1) => Some("back"),
+                        MouseButton::Other(2) => Some("forward"),
+                        _ => None,
+                    };
+                    if let Some(hotkey) = action.and_then(crate::ui::hotkeys::Hotkey::parse) {
+                        app.handle(UserEvent::Hotkey(hotkey))
+                    } else {
+                        app::Flow::Continue
+                    }
                 }
                 _ => app::Flow::Continue,
             },

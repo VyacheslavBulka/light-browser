@@ -37,6 +37,23 @@ impl Bookmarks {
         self.items.iter().any(|b| b.url == url)
     }
 
+    /// Все закладки: сначала свежие.
+    pub fn list(&self) -> Vec<Bookmark> {
+        let mut items = self.items.clone();
+        items.sort_by(|a, b| b.added.cmp(&a.added).then_with(|| a.title.cmp(&b.title)));
+        items
+    }
+
+    /// Убрать закладку по адресу. `true` — была и удалена.
+    pub fn remove(&mut self, url: &str) -> bool {
+        if let Some(i) = self.items.iter().position(|b| b.url == url) {
+            self.items.remove(i);
+            true
+        } else {
+            false
+        }
+    }
+
     /// Добавляет или убирает закладку. Возвращает новое состояние.
     pub fn toggle(&mut self, url: &str, title: &str) -> bool {
         if let Some(i) = self.items.iter().position(|b| b.url == url) {

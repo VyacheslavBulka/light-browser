@@ -1,5 +1,7 @@
 //! Модель вкладок. Вкладка без webview — «спящая» или новая: память не занимает.
 
+pub mod adblock;
+pub mod extensions;
 pub mod external;
 pub mod fullscreen;
 pub mod identity;
@@ -31,6 +33,33 @@ const MAX_CLOSED: usize = 25;
 /// IPC, а у вкладок его нет. Пока она активна, настройки показывает интерфейс.
 pub const SETTINGS: &str = "lightbrowser://settings";
 pub const SETTINGS_TITLE: &str = "Настройки";
+
+/// Служебные страницы библиотеки (без webview — рисует интерфейс).
+pub const BOOKMARKS: &str = "lightbrowser://bookmarks";
+pub const BOOKMARKS_TITLE: &str = "Закладки";
+pub const HISTORY: &str = "lightbrowser://history";
+pub const HISTORY_TITLE: &str = "История";
+pub const DOWNLOADS_PAGE: &str = "lightbrowser://downloads";
+pub const DOWNLOADS_TITLE: &str = "Загрузки";
+
+/// Известный служебный адрес Light Browser (без своей страницы в webview).
+pub fn is_internal_url(url: &str) -> bool {
+    matches!(
+        url,
+        omnibox::NEWTAB | SETTINGS | BOOKMARKS | HISTORY | DOWNLOADS_PAGE
+    )
+}
+
+pub fn internal_title(url: &str) -> Option<&'static str> {
+    Some(match url {
+        SETTINGS => SETTINGS_TITLE,
+        BOOKMARKS => BOOKMARKS_TITLE,
+        HISTORY => HISTORY_TITLE,
+        DOWNLOADS_PAGE => DOWNLOADS_TITLE,
+        omnibox::NEWTAB => "Новая вкладка",
+        _ => return None,
+    })
+}
 
 pub struct Tab {
     pub id: TabId,
@@ -80,9 +109,14 @@ impl Tab {
         self.url == SETTINGS
     }
 
-    /// Служебная вкладка без страницы и webview: новая вкладка или настройки.
+    #[allow(dead_code)]
+    pub fn is_library(&self) -> bool {
+        matches!(self.url.as_str(), BOOKMARKS | HISTORY | DOWNLOADS_PAGE)
+    }
+
+    /// Служебная вкладка без страницы и webview: новая вкладка, настройки, библиотека.
     pub fn is_internal(&self) -> bool {
-        self.is_newtab() || self.is_settings()
+        is_internal_url(&self.url)
     }
 
     pub fn is_sleeping(&self) -> bool {

@@ -85,6 +85,10 @@ pub struct Settings {
     pub translate: crate::translate::Prefs,
     /// Убирать метки слежки (`utm_*`, `fbclid`, `gclid`…) из открываемых адресов.
     pub strip_tracking: bool,
+    /// Блокировать рекламу и трекеры по списку доменов.
+    pub adblock: bool,
+    /// Загружать распакованные расширения из папки профиля (после перезапуска).
+    pub extensions_enabled: bool,
     /// Отправлять разработчику отчёт, если Light Browser вылетит (см. `reports`).
     pub crash_reports: bool,
     /// Каким браузером вкладки представляются сайтам.
@@ -117,6 +121,8 @@ impl Default for Settings {
             gpu: crate::system::gpu::Gpu::Auto,
             translate: crate::translate::Prefs::default(),
             strip_tracking: true,
+            adblock: true,
+            extensions_enabled: false,
             crash_reports: true,
             user_agent: Agent::Default,
             user_agent_custom: String::new(),
@@ -153,6 +159,12 @@ impl Settings {
         // Интерфейс без этого переключателя поле не шлёт — тогда не трогаем.
         if let Some(on) = incoming.strip_tracking {
             self.strip_tracking = on;
+        }
+        if let Some(on) = incoming.adblock {
+            self.adblock = on;
+        }
+        if let Some(on) = incoming.extensions_enabled {
+            self.extensions_enabled = on;
         }
         if let Some(on) = incoming.crash_reports {
             self.crash_reports = on;

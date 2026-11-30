@@ -1,6 +1,6 @@
 [package]
 name = "light-browser"
-version = "0.6.0"
+version = "0.7.1"
 edition = "2024"
 description = "Лёгкий десктопный браузер на Rust: минимум памяти, DuckDuckGo и панель Google AI Mode"
 repository = "https://github.com/VyacheslavBulka/light-browser"
@@ -38,6 +38,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 windows-core = "0.62"
 windows-registry = "0.100.0"

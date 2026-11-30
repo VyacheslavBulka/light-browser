@@ -212,6 +212,56 @@ impl Hotkey {
     }
 }
 
+/// Не давать Alt включать «режим меню» окна: после смены раскладки (Alt+Shift)
+/// Windows иначе съедает первую букву и пищит системным звуком.
+#[cfg(windows)]
+pub fn suppress_alt_menu(window: &tao::window::Window) {
+    use std::sync::Once;
+    use tao::platform::windows::WindowExtWindows;
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        UI::{
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::{
+                SC_KEYMENU, WM_MENUCHAR, WM_SYSCHAR, WM_SYSCOMMAND,
+            },
+        },
+    };
+
+    const SUBCLASS_ID: usize = 0x4C42_414C; // 'LBAL'
+
+    unsafe extern "system" fn proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        match msg {
+            // Alt / Alt+буква без меню: не активировать системное меню.
+            WM_SYSCOMMAND if (wparam.0 & 0xFFF0) == SC_KEYMENU as usize => LRESULT(0),
+            WM_SYSCHAR => LRESULT(0),
+            // Нет пункта меню под мнемонику — закрыть без MessageBeep.
+            WM_MENUCHAR => LRESULT(((1u32) << 16) as isize), // MNC_CLOSE << 16
+            _ => unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    static ONCE: Once = Once::new();
+    let hwnd = HWND(window.hwnd() as *mut _);
+    ONCE.call_once(|| {
+        // SAFETY: hwnd — окно tao этого потока; subclass живёт до конца процесса.
+        let ok = unsafe { SetWindowSubclass(hwnd, Some(proc), SUBCLASS_ID, 0) };
+        if !ok.as_bool() {
+            eprintln!("не удалось отключить Alt-меню окна");
+        }
+    });
+}
+
+#[cfg(not(windows))]
+pub fn suppress_alt_menu(_window: &tao::window::Window) {}
+
 /// Перехват горячих клавиш внутри страницы вкладки (Windows): все сочетания.
 pub fn install_tab(webview: &WebView, events: EventLoopProxy<UserEvent>) {
     intercept(webview, events, true);
@@ -221,6 +271,38 @@ pub fn install_tab(webview: &WebView, events: EventLoopProxy<UserEvent>) {
 /// к самой панели, а не к вкладке, — их оставляем WebView2.
 pub fn install(webview: &WebView, events: EventLoopProxy<UserEvent>) {
     intercept(webview, events, false);
+}
+
+/// Интерфейс ловит Ctrl/… в JS; здесь только глушим Alt-меню WebView2 (см. [`suppress_alt_menu`]).
+pub fn install_ui(webview: &WebView) {
+    #[cfg(windows)]
+    {
+        use webview2_com::AcceleratorKeyPressedEventHandler;
+        use wry::WebViewExtWindows;
+
+        const VK_MENU_CODE: u32 = 0x12;
+        let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut vk = 0u32;
+            unsafe { args.VirtualKey(&mut vk)? };
+            if vk == VK_MENU_CODE {
+                unsafe { args.SetHandled(true)? };
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if let Err(err) = unsafe {
+            webview
+                .controller()
+                .add_AcceleratorKeyPressed(&handler, &mut token)
+        } {
+            eprintln!("Alt-меню интерфейса: {err}");
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = webview;
 }
 
 #[cfg(windows)]
@@ -255,6 +337,13 @@ fn intercept(webview: &WebView, events: EventLoopProxy<UserEvent>, page_tools: b
                 return Ok(());
             }
             args.VirtualKey(&mut vk)?;
+        }
+        // Alt сам по себе не должен включать «меню» WebView2: иначе после
+        // Alt+Shift (смена языка) первая буква уходит в мнемонику и Windows пищит.
+        const VK_MENU_CODE: u32 = 0x12;
+        if vk == VK_MENU_CODE {
+            unsafe { args.SetHandled(true)? };
+            return Ok(());
         }
         // SAFETY: GetKeyState — чтение состояния клавиатуры текущего потока.
         let down = |k: i32| unsafe { GetKeyState(k) } < 0;
