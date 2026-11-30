@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Light Browser — установка</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<style>
+  :root{--bg:#f6f6f8;--card:#fff;--t1:#15151a;--t2:#5d5d6b;--line:#0000000f;--acc:#5b6cff;--code:#f0f0f4}
+  @media (prefers-color-scheme:dark){:root{--bg:#0f0f13;--card:#17171d;--t1:#f1f1f5;--t2:#9a9aab;--line:#ffffff12;--acc:#8b9cff;--code:#101016}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--t1);font:15px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+  main{max-width:760px;margin:0 auto;padding:64px 22px 80px}
+  header{display:flex;align-items:center;gap:18px;margin-bottom:10px}
+  header img{width:64px;height:64px;border-radius:16px}
+  h1{margin:0;font-size:34px;letter-spacing:-.02em}
+  .lead{color:var(--t2);margin:6px 0 34px}
+  h2{font-size:17px;margin:30px 0 10px}
+  .card{background:var(--card);border-radius:14px;padding:6px 18px 14px;box-shadow:0 0 0 1px var(--line)}
+  pre{margin:10px 0;padding:12px 14px;background:var(--code);border-radius:10px;overflow:auto;font:13px/1.55 ui-monospace,"Cascadia Code",Consolas,monospace;box-shadow:0 0 0 1px var(--line)}
+  p,li{color:var(--t2)}
+  a{color:var(--acc);text-decoration:none}
+  a:hover{text-decoration:underline}
+  code{font:13px ui-monospace,"Cascadia Code",Consolas,monospace}
+  .fp{word-break:break-all}
+  footer{margin-top:40px;color:var(--t2);font-size:13px}
+</style>
+</head>
+<body>
+<main>
+  <header><img src="logo.svg" alt=""><div><h1>Light Browser</h1></div></header>
+  <p class="lead">Лёгкий браузер на Rust: минимум памяти, DuckDuckGo и Google AI Mode в боковой панели.</p>
+
+  <h2>Linux одной командой</h2>
+  <div class="card">
+    <p>На Ubuntu, Debian и Kali подключит подписанный репозиторий, обновления придут вместе с системой. На Arch поставит <code>light-browser-bin</code> из AUR и систему не обновляет.</p>
+    <pre>curl -fsSL https://raw.githubusercontent.com/mylifeitsbest/light-browser/main/install.sh | sh</pre>
+  </div>
+
+  <h2>Ubuntu, Debian, Kali — вручную</h2>
+  <div class="card">
+<pre>curl -fsSL https://mylifeitsbest.github.io/light-browser/light-browser.gpg | sudo tee /usr/share/keyrings/light-browser.gpg &gt; /dev/null
+echo "deb [arch=amd64 signed-by=/usr/share/keyrings/light-browser.gpg] https://mylifeitsbest.github.io/light-browser/apt stable main" | sudo tee /etc/apt/sources.list.d/light-browser.list
+sudo apt update &amp;&amp; sudo apt install light-browser</pre>
+  </div>
+
+  <h2>Arch, Manjaro, EndeavourOS — из AUR</h2>
+  <div class="card">
+    <p>Пакет <a href="https://aur.archlinux.org/packages/light-browser-bin">light-browser-bin</a>, систему не обновляет:</p>
+    <pre>yay -S light-browser-bin</pre>
+    <p>Без yay и paru, от обычного пользователя:</p>
+<pre>mkdir light-browser-bin &amp;&amp; cd light-browser-bin
+curl -fsSLO https://raw.githubusercontent.com/mylifeitsbest/light-browser/main/packaging/aur/light-browser-bin/PKGBUILD
+makepkg -si</pre>
+  </div>
+
+  <h2>Arch — репозиторий pacman</h2>
+  <div class="card">
+    <p>Это <code>sudo pacman -Syu</code>: обновится вся система, а не только Light Browser, и pacman может предложить заменить или удалить пакеты из AUR и сторонних репозиториев.</p>
+<pre>curl -fsSL https://mylifeitsbest.github.io/light-browser/light-browser.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key 643C6DE601D4BBB661D5322AF2F379CD75CF5C03
+printf '\n[light-browser]\nSigLevel = Required\nServer = https://mylifeitsbest.github.io/light-browser/arch/$arch\n' | sudo tee -a /etc/pacman.conf
+sudo pacman -Syu light-browser</pre>
+  </div>
+
+  <h2>Windows 10 и 11</h2>
+  <div class="card">
+    <p>В PowerShell, без прав администратора:</p>
+    <pre>irm https://raw.githubusercontent.com/mylifeitsbest/light-browser/main/install.ps1 | iex</pre>
+    <p>Или скачайте <a href="https://github.com/mylifeitsbest/light-browser/releases/latest/download/LightBrowser-windows-x64.exe">LightBrowser-windows-x64.exe</a> и запустите.</p>
+  </div>
+
+  <h2>Ключ подписи</h2>
+  <div class="card">
+    <p>Пакеты и индексы репозиториев подписаны ключом «Light Browser Packages», отпечаток:</p>
+    <p class="fp"><code>643C 6DE6 01D4 BBB6 61D5 322A F2F3 79CD 75CF 5C03</code></p>
+    <p><a href="light-browser.asc">light-browser.asc</a> · <a href="light-browser.gpg">light-browser.gpg</a></p>
+  </div>
+
+  <footer><a href="https://github.com/mylifeitsbest/light-browser">Исходный код</a> · <a href="https://github.com/mylifeitsbest/light-browser/releases">Все релизы</a></footer>
+</main>
+</body>
+</html>

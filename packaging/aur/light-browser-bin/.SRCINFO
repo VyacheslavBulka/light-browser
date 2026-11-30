@@ -1,0 +1,29 @@
+pkgbase = light-browser-bin
+	pkgdesc = Lightweight Rust browser with DuckDuckGo and a Google AI Mode side panel (prebuilt binary)
+	pkgver = 0.5.5
+	pkgrel = 1
+	url = https://github.com/mylifeitsbest/light-browser
+	arch = x86_64
+	license = custom
+	depends = webkit2gtk-4.1
+	depends = gtk3
+	depends = libsoup3
+	depends = glib2
+	depends = cairo
+	depends = gdk-pixbuf2
+	depends = dbus
+	depends = gcc-libs
+	depends = glibc
+	depends = xdg-utils
+	depends = hicolor-icon-theme
+	depends = curl
+	depends = gst-plugins-good
+	depends = gst-libav
+	provides = light-browser=0.5.5
+	conflicts = light-browser
+	options = !strip
+	options = !debug
+	source = light-browser-bin-0.5.5.tar.gz::https://github.com/mylifeitsbest/light-browser/releases/download/v0.5.5/light-browser-linux-x86_64.tar.gz
+	sha256sums = 7191c960a49e5713117729196ea414bbe9cf9cff496122e90ebaccdb1e4b0633
+
+pkgname = light-browser-bin

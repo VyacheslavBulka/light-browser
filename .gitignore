@@ -1,0 +1,17 @@
+/target/
+/dist/
+*.exe
+*.exe.old
+*.pdb
+*.dll
+*.csv
+.env
+.env.*
+*.lbh.tmp
+*.json.tmp
+.DS_Store
+Thumbs.db
+# Локальные сборки рядом с исходниками
+/light-browser
+/light-browser.exe
+/WebView2Loader.dll

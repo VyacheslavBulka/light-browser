@@ -1,0 +1,1053 @@
+//! Протокол между интерфейсом (JS) и Rust.
+//!
+//! Все входящие сообщения проходят через [`parse`]: ограничение размера,
+//! строгая схема serde и проверка значений. Сайты в вкладках IPC не имеют.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use thiserror::Error;
+
+/// Максимальный размер одного сообщения от интерфейса.
+const MAX_MESSAGE: usize = 256 * 1024;
+/// Максимальная длина ввода адресной строки.
+pub const MAX_INPUT: usize = 8 * 1024;
+/// Максимальный размер настроек внешнего вида (включая свой CSS).
+const MAX_APPEARANCE: usize = 96 * 1024;
+
+#[derive(Debug, Error)]
+pub enum IpcError {
+    #[error("сообщение слишком большое: {0} байт")]
+    TooLarge(usize),
+    #[error("неверный формат: {0}")]
+    Format(#[from] serde_json::Error),
+    #[error("неверное значение: {0}")]
+    Invalid(&'static str),
+}
+
+impl IpcError {
+    /// Что сказать человеку, если отказ — следствие его ввода, а не ошибка интерфейса.
+    /// Иначе, например, слишком большой свой CSS молча отменял бы сохранение всех настроек.
+    pub fn user_text(&self) -> Option<&'static str> {
+        match self {
+            Self::TooLarge(_) | Self::Invalid("appearance") => {
+                Some("Свой CSS слишком большой — настройки не сохранены")
+            }
+            Self::Invalid("input" | "query" | "report") => Some("Слишком длинный текст"),
+            Self::Invalid("report_empty") => Some("Опишите, что не работает"),
+            Self::Invalid("proxy") => Some("Слишком длинный адрес прокси"),
+            _ => None,
+        }
+    }
+}
+
+/// Прямоугольник в логических пикселях (CSS px интерфейса).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    fn validate(&self) -> Result<(), IpcError> {
+        let ok = [self.x, self.y, self.w, self.h]
+            .iter()
+            .all(|v| v.is_finite() && (-1.0..=100_000.0).contains(v))
+            && self.w >= 0.0
+            && self.h >= 0.0;
+        if ok {
+            Ok(())
+        } else {
+            Err(IpcError::Invalid("rect"))
+        }
+    }
+}
+
+/// Чёлка островка в окне (логические px): середина, верх острова с видео и его ширина,
+/// верх самой чёлки (у карточки в боковой панели — не край окна).
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct IslandDock {
+    pub cx: f64,
+    pub top: f64,
+    pub width: f64,
+    #[serde(default)]
+    pub notch_top: f64,
+}
+
+impl IslandDock {
+    fn validate(&self) -> Result<(), IpcError> {
+        let ok = [self.cx, self.top, self.width, self.notch_top]
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=100_000.0).contains(v))
+            && (120.0..=2000.0).contains(&self.width)
+            && self.notch_top <= self.top;
+        if ok {
+            Ok(())
+        } else {
+            Err(IpcError::Invalid("dock"))
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowAction {
+    Minimize,
+    Maximize,
+    Close,
+    Drag,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    N,
+    S,
+    E,
+    W,
+    Ne,
+    Nw,
+    Se,
+    Sw,
+}
+
+/// Настройки, которые интерфейс присылает на сохранение.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SettingsIn {
+    pub appearance: Map<String, Value>,
+    /// Неизвестная система — DuckDuckGo; свой адрес проверяют настройки.
+    #[serde(default, deserialize_with = "crate::tabs::omnibox::lenient_engine")]
+    pub search_engine: crate::tabs::omnibox::Engine,
+    #[serde(default)]
+    pub search_custom: String,
+    pub double_search: bool,
+    pub ai_proxy: String,
+    pub sleep_minutes: u32,
+    pub live_tabs: u32,
+    #[serde(default)]
+    pub onboarded: bool,
+    #[serde(default)]
+    pub force_dark: bool,
+    #[serde(default = "yes")]
+    pub check_updates: bool,
+    /// Убирать метки слежки из адресов. Нет поля — не менять.
+    #[serde(default)]
+    pub strip_tracking: Option<bool>,
+    /// Отправлять отчёты об ошибках. Нет поля — не менять.
+    #[serde(default)]
+    pub crash_reports: Option<bool>,
+    /// Бета-версии. Нет поля или null — не менять.
+    #[serde(default)]
+    pub beta: Option<bool>,
+    /// Отрисовка страниц на Linux. Нет поля — не менять.
+    #[serde(default)]
+    pub gpu: Option<crate::system::gpu::Gpu>,
+    /// Подмена User-Agent и Referer; нет поля — не менять, неизвестный выбор — тоже.
+    #[serde(default, deserialize_with = "crate::tabs::identity::lenient")]
+    pub user_agent: Option<crate::tabs::identity::Agent>,
+    #[serde(default)]
+    pub user_agent_custom: Option<String>,
+    #[serde(default, deserialize_with = "crate::tabs::identity::lenient")]
+    pub referer: Option<crate::tabs::identity::Referer>,
+    #[serde(default)]
+    pub referer_custom: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum UiCmd {
+    Ready,
+    Layout {
+        content: Rect,
+        ai: Option<Rect>,
+    },
+    Navigate {
+        input: String,
+    },
+    NewTab {
+        #[serde(default)]
+        input: Option<String>,
+    },
+    CloseTab {
+        id: u64,
+    },
+    ActivateTab {
+        id: u64,
+    },
+    MoveTab {
+        id: u64,
+        to: usize,
+    },
+    RestoreTab,
+    Back,
+    Forward,
+    Reload,
+    Hotkey {
+        action: String,
+    },
+    Ai {
+        open: bool,
+        #[serde(default)]
+        query: Option<String>,
+    },
+    AiPopOut,
+    Overlay {
+        open: bool,
+    },
+    /// Снимок страницы лёг на место: теперь её webview можно прятать.
+    SnapshotShown {
+        seq: u64,
+    },
+    /// Кнопка настроек, Ctrl+,: открыть вкладку настроек (или перейти на неё).
+    OpenSettings,
+    /// Лист закрытых настроек плавно ушёл: можно показывать страницу под ним.
+    SettingsLeft,
+    Suggest {
+        q: String,
+    },
+    SaveSettings {
+        settings: SettingsIn,
+    },
+    ThemeColors {
+        window: String,
+        page: String,
+        /// Тема для сайтов (`prefers-color-scheme`): dark, light или auto.
+        #[serde(default)]
+        scheme: String,
+    },
+    Window {
+        action: WindowAction,
+    },
+    ResizeWindow {
+        dir: Edge,
+    },
+    Find {
+        q: String,
+        backwards: bool,
+    },
+    /// Звёздочка в адресной строке: добавить или убрать закладку активной вкладки.
+    ToggleBookmark,
+    /// Кнопка «не усыплять» в адресной строке.
+    ToggleNoSleep {
+        id: u64,
+    },
+    /// Крестик на плитке новой вкладки (`hidden: true`) и «Вернуть» (`false`).
+    HideSite {
+        url: String,
+        hidden: bool,
+    },
+    /// Меню вкладки и значок динамика: команды получают только номер вкладки.
+    ReloadTab {
+        id: u64,
+    },
+    DuplicateTab {
+        id: u64,
+    },
+    ToggleMute {
+        id: u64,
+    },
+    /// Островок: спросить, что играет во вкладке, и (если есть) нажать кнопку.
+    Media {
+        id: u64,
+        #[serde(default)]
+        action: Option<crate::tabs::media::Action>,
+    },
+    /// Где чёлка островка: под ней встаёт остров с видео. Без `dock` — чёлки нет.
+    IslandDock {
+        #[serde(default)]
+        dock: Option<IslandDock>,
+    },
+    /// Ползунок в меню вкладки и колесо над значком динамика: громкость 0–100.
+    SetVolume {
+        id: u64,
+        volume: u8,
+    },
+    /// Кнопки окошка масштаба: −, + и «Сбросить» для активной вкладки.
+    Zoom {
+        step: crate::tabs::zoom::Zoom,
+    },
+    /// Окошко масштаба показалось (где оно и радиус углов, CSS px) или спряталось (`null`):
+    /// под ним в странице прорезается вырез.
+    ZoomBubble {
+        rect: Option<Rect>,
+        #[serde(default)]
+        radius: f64,
+    },
+    CloseOtherTabs {
+        id: u64,
+    },
+    CloseTabsRight {
+        id: u64,
+    },
+    /// Перенести закладки и историю из другого браузера.
+    Import {
+        browser: crate::storage::import::Browser,
+    },
+    /// Установить в систему и зарегистрировать как браузер.
+    Install,
+    /// Открыть «Приложения по умолчанию» в параметрах Windows.
+    OpenDefaultApps,
+    /// Загрузки: интерфейс знает только номер, путь к файлу хранит Rust.
+    DownloadOpen {
+        id: u64,
+    },
+    DownloadShow {
+        id: u64,
+    },
+    DownloadCancel {
+        id: u64,
+    },
+    /// «Сохранить всё равно» для файла опасного типа («Удалить» — это DownloadCancel).
+    DownloadKeep {
+        id: u64,
+    },
+    DownloadRemove {
+        id: u64,
+    },
+    DownloadsClear,
+    DownloadsFolder,
+    /// «Проверить» в настройках.
+    UpdateCheck,
+    /// «Обновить»: скачать новую версию и перезапуститься.
+    UpdateInstall,
+    /// Кнопка перевода в адресной строке: перевести активную вкладку.
+    Translate,
+    /// «Показать оригинал» в окошке перевода.
+    TranslateOriginal,
+    /// Язык перевода, «Всегда переводить» и «Предлагать перевод».
+    TranslatePrefs {
+        prefs: crate::translate::Prefs,
+    },
+    /// Ответ в окошке «Открыть приложение?». Что открывать, знает только Rust.
+    AppLink {
+        id: u64,
+        open: bool,
+        #[serde(default)]
+        always: bool,
+    },
+    /// Открыли «Сообщить о проблеме»: сколько журнала уйдёт вместе с отчётом.
+    ReportInfo,
+    /// «Отправить»: что не работает и приложить ли журнал (его читает Rust, не интерфейс).
+    Report {
+        text: String,
+        log: bool,
+    },
+    /// Список живых обоев новой вкладки.
+    WallpaperList,
+    /// Начало импорта ZIP обоев (дальше — чанки base64).
+    WallpaperImportBegin {
+        name: String,
+        size: u64,
+    },
+    /// Чанк ZIP: `data` — base64, `offset` — уже записанные байты.
+    WallpaperImportChunk {
+        id: String,
+        offset: u64,
+        data: String,
+    },
+    /// Распаковать загруженный ZIP.
+    WallpaperImportFinish {
+        id: String,
+    },
+    /// Удалить обои из профиля.
+    WallpaperRemove {
+        id: String,
+    },
+    /// Сводка памяти браузера и вкладок.
+    MemoryStats,
+    /// Начало импорта паролей из CSV (дальше — чанки base64).
+    PasswordsImportBegin {
+        size: u64,
+    },
+    /// Чанк CSV: `data` — base64, `offset` — уже записанные байты.
+    PasswordsImportChunk {
+        id: String,
+        offset: u64,
+        data: String,
+    },
+    /// Разобрать CSV и записать пароли в свою базу.
+    PasswordsImportFinish {
+        id: String,
+    },
+    /// Список сохранённых паролей (без самих паролей).
+    PasswordsList,
+    /// Показать пароль по id.
+    PasswordsReveal {
+        id: String,
+    },
+    /// Удалить сохранённый пароль.
+    PasswordsDelete {
+        id: String,
+    },
+    /// Сохранить предложенный пароль (секрет остаётся в Rust).
+    PasswordsAccept,
+    /// Отклонить предложение сохранить.
+    PasswordsDismiss,
+}
+
+/// Разбирает и проверяет сообщение интерфейса.
+pub fn parse(raw: &str) -> Result<UiCmd, IpcError> {
+    if raw.len() > MAX_MESSAGE {
+        return Err(IpcError::TooLarge(raw.len()));
+    }
+    let cmd: UiCmd = serde_json::from_str(raw)?;
+    validate(&cmd)?;
+    Ok(cmd)
+}
+
+fn validate(cmd: &UiCmd) -> Result<(), IpcError> {
+    let short = |s: &str, max: usize, what: &'static str| {
+        if s.len() <= max {
+            Ok(())
+        } else {
+            Err(IpcError::Invalid(what))
+        }
+    };
+    match cmd {
+        UiCmd::Layout { content, ai } => {
+            content.validate()?;
+            if let Some(ai) = ai {
+                ai.validate()?;
+            }
+        }
+        UiCmd::IslandDock { dock: Some(dock) } => dock.validate()?,
+        UiCmd::Navigate { input } => short(input, MAX_INPUT, "input")?,
+        UiCmd::NewTab { input: Some(input) } => short(input, MAX_INPUT, "input")?,
+        UiCmd::Ai { query: Some(q), .. } => short(q, MAX_INPUT, "query")?,
+        UiCmd::Suggest { q } | UiCmd::Find { q, .. } => short(q, 2048, "query")?,
+        UiCmd::HideSite { url, .. } => short(url, 2048, "site")?,
+        UiCmd::Hotkey { action } => short(action, 32, "hotkey")?,
+        UiCmd::ThemeColors {
+            window,
+            page,
+            scheme,
+        } => {
+            if parse_hex(window).is_none() || parse_hex(page).is_none() {
+                return Err(IpcError::Invalid("color"));
+            }
+            if !matches!(scheme.as_str(), "" | "dark" | "light" | "auto") {
+                return Err(IpcError::Invalid("scheme"));
+            }
+        }
+        UiCmd::SaveSettings { settings } => {
+            let size = serde_json::to_string(&settings.appearance)?.len();
+            if size > MAX_APPEARANCE {
+                return Err(IpcError::Invalid("appearance"));
+            }
+            short(&settings.ai_proxy, 512, "proxy")?;
+            short(
+                &settings.search_custom,
+                crate::tabs::omnibox::MAX_TEMPLATE,
+                "search",
+            )?;
+            // С запасом на пробелы по краям: точную проверку делают настройки.
+            if let Some(ua) = &settings.user_agent_custom {
+                short(ua, 2 * crate::tabs::identity::MAX_AGENT, "user_agent")?;
+            }
+            if let Some(referer) = &settings.referer_custom {
+                short(referer, 2 * crate::tabs::identity::MAX_REFERER, "referer")?;
+            }
+        }
+        UiCmd::TranslatePrefs { prefs } if !prefs.is_valid() => {
+            return Err(IpcError::Invalid("translate"));
+        }
+        UiCmd::SetVolume { volume, .. } if *volume > crate::tabs::volume::FULL => {
+            return Err(IpcError::Invalid("volume"));
+        }
+        UiCmd::ZoomBubble { rect, radius } => {
+            if let Some(rect) = rect {
+                rect.validate()?;
+            }
+            if !(0.0..=64.0).contains(radius) {
+                return Err(IpcError::Invalid("radius"));
+            }
+        }
+        UiCmd::Report { text, .. } => {
+            short(text, crate::reports::MAX_USER_TEXT, "report")?;
+            if text.trim().is_empty() {
+                return Err(IpcError::Invalid("report_empty"));
+            }
+        }
+        UiCmd::WallpaperImportBegin { name, size } => {
+            short(name, 200, "wallpaper")?;
+            if *size == 0 || *size > 80 * 1024 * 1024 {
+                return Err(IpcError::Invalid("wallpaper"));
+            }
+        }
+        UiCmd::WallpaperImportChunk { id, data, .. } => {
+            short(id, 64, "wallpaper")?;
+            // Чанк base64 влезает в MAX_MESSAGE; пустой — бессмыслен.
+            if data.is_empty() || data.len() > MAX_MESSAGE {
+                return Err(IpcError::Invalid("wallpaper"));
+            }
+        }
+        UiCmd::WallpaperImportFinish { id } | UiCmd::WallpaperRemove { id } => {
+            short(id, 64, "wallpaper")?;
+        }
+        UiCmd::PasswordsImportBegin { size } => {
+            if *size == 0 || *size > 5 * 1024 * 1024 {
+                return Err(IpcError::Invalid("passwords"));
+            }
+        }
+        UiCmd::PasswordsImportChunk { id, data, .. } => {
+            short(id, 64, "passwords")?;
+            if data.is_empty() || data.len() > MAX_MESSAGE {
+                return Err(IpcError::Invalid("passwords"));
+            }
+        }
+        UiCmd::PasswordsImportFinish { id } => {
+            short(id, 64, "passwords")?;
+        }
+        UiCmd::PasswordsReveal { id } | UiCmd::PasswordsDelete { id } => {
+            short(id, 128, "passwords")?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// `#rrggbb` → RGBA.
+pub fn parse_hex(s: &str) -> Option<(u8, u8, u8, u8)> {
+    let hex = s.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let n = u32::from_str_radix(hex, 16).ok()?;
+    Some(((n >> 16) as u8, (n >> 8) as u8, n as u8, 255))
+}
+
+// ---------- Rust → интерфейс ----------
+
+#[derive(Debug, Serialize)]
+pub struct TabView<'a> {
+    pub id: u64,
+    pub title: &'a str,
+    pub url: &'a str,
+    pub loading: bool,
+    pub sleeping: bool,
+    /// Страница просыпается: вместо неё видна заглушка.
+    pub waking: bool,
+    pub ai: bool,
+    pub bookmarked: bool,
+    pub no_sleep: bool,
+    /// Страница играет звук (значок динамика на вкладке).
+    pub audible: bool,
+    /// Звук вкладки выключен (перечёркнутый динамик).
+    pub muted: bool,
+    /// Громкость вкладки, 0–100.
+    pub volume: u8,
+    /// Масштаб страницы в процентах (100 — без масштаба).
+    pub zoom: u16,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Site {
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Suggestion {
+    pub title: String,
+    pub url: String,
+    pub kind: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DownloadView {
+    pub id: u64,
+    pub name: String,
+    pub url: String,
+    pub received: u64,
+    pub total: Option<u64>,
+    pub status: crate::downloads::Status,
+    pub error: String,
+    pub at: u64,
+    /// Файл ещё на месте (его могли удалить или перенести).
+    pub exists: bool,
+    /// Файл опасного типа ждёт решения: сохранить или удалить.
+    pub ask: bool,
+    /// Ждёт решения программа под видом обычного файла (она уже скачана).
+    pub disguised: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ToUi<'a> {
+    State {
+        tabs: Vec<TabView<'a>>,
+        active: Option<u64>,
+        ai_open: bool,
+        ai_proxy: bool,
+        can_restore: bool,
+        /// Плитки новой вкладки; `None`, пока активна обычная страница.
+        top_sites: Option<Vec<Site>>,
+    },
+    Settings {
+        settings: &'a crate::settings::Settings,
+    },
+    Suggestions {
+        q: &'a str,
+        items: Vec<Suggestion>,
+    },
+    Hotkey {
+        action: String,
+    },
+    Find {
+        found: bool,
+    },
+    Toast {
+        text: &'a str,
+    },
+    Window {
+        maximized: bool,
+    },
+    System {
+        status: crate::system::Status,
+    },
+    Imported {
+        ok: bool,
+        browser: crate::storage::import::Browser,
+        name: &'static str,
+        profile: &'a str,
+        bookmarks: usize,
+        history: usize,
+        error: &'a str,
+    },
+    Installed {
+        ok: bool,
+        error: &'a str,
+    },
+    Downloads {
+        items: Vec<DownloadView>,
+        can_cancel: bool,
+    },
+    DownloadProgress {
+        id: u64,
+        received: u64,
+        total: Option<u64>,
+    },
+    /// Что играет во вкладке (для островка); `None` — страница не ответила.
+    Media {
+        id: u64,
+        info: Option<crate::tabs::media::Info>,
+    },
+    /// Видео вкладки показано из чёлки (`on`) или уже убрано; `height` — высота острова
+    /// с видео (логические px), под неё интерфейс освобождает место.
+    Peek {
+        id: u64,
+        on: bool,
+        height: f64,
+    },
+    Update(crate::update::View),
+    Translate(crate::translate::View<'a>),
+    /// Снимок страницы под окном (или «убрать снимок»).
+    Snapshot(crate::tabs::snapshot::View),
+    /// Активную вкладку настроек закрыли: убрать лист с анимацией и ответить `settings_left`.
+    SettingsLeave,
+    /// Масштаб активной вкладки поменяли: показать окошко масштаба.
+    Zoom {
+        id: u64,
+        /// В процентах.
+        zoom: u16,
+    },
+    /// Сайт просит открыть приложение; `id = 0` — закрыть окошко.
+    AppLink {
+        id: u64,
+        /// Сайт для показа (`example.com`), пустой — неизвестен.
+        site: &'a str,
+        /// Название программы, пустое — не нашли.
+        app: &'a str,
+        scheme: &'a str,
+        link: &'a str,
+        /// Показать «Всегда разрешать для этого сайта».
+        remember: bool,
+    },
+    /// Сколько байт журнала уйдёт с «Сообщить о проблеме».
+    ReportInfo {
+        log: usize,
+    },
+    /// «Сообщить о проблеме» отправлен (`done`: форму можно очистить) или нет.
+    Reported {
+        done: bool,
+    },
+    /// Живые обои новой вкладки.
+    Wallpapers {
+        items: Vec<crate::wallpaper::Info>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        imported: Option<crate::wallpaper::Info>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        upload_id: Option<String>,
+    },
+    /// Память: весь браузер и оценка по вкладкам.
+    Memory(crate::system::memory::Stats),
+    /// Импорт паролей из CSV: сколько записали и нужен ли перезапуск.
+    PasswordsImported {
+        ok: bool,
+        imported: usize,
+        skipped: usize,
+        restart: bool,
+        #[serde(skip_serializing_if = "str::is_empty")]
+        error: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        upload_id: Option<String>,
+    },
+    /// Список паролей без секретов.
+    Passwords {
+        entries: Vec<crate::storage::passwords::EntryView>,
+    },
+    /// Ответ на «показать пароль».
+    PasswordRevealed {
+        id: &'a str,
+        #[serde(skip_serializing_if = "str::is_empty")]
+        password: &'a str,
+        #[serde(skip_serializing_if = "str::is_empty")]
+        error: &'a str,
+    },
+    /// Страница предлагает сохранить пароль.
+    PasswordOffer {
+        origin: &'a str,
+        username: &'a str,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_import() {
+        let cmd = parse(r#"{"cmd":"import","browser":"opera_gx"}"#);
+        assert!(matches!(
+            cmd,
+            Ok(UiCmd::Import {
+                browser: crate::storage::import::Browser::OperaGx
+            })
+        ));
+        assert!(parse(r#"{"cmd":"import","browser":"netscape"}"#).is_err());
+        assert!(parse(r#"{"cmd":"import_chrome"}"#).is_err());
+    }
+
+    #[test]
+    fn parses_navigate() {
+        let cmd = parse(r#"{"cmd":"navigate","input":"rust"}"#);
+        assert!(matches!(cmd, Ok(UiCmd::Navigate { input }) if input == "rust"));
+    }
+
+    #[test]
+    fn rejects_unknown_and_bad_values() {
+        assert!(parse(r#"{"cmd":"rm_rf"}"#).is_err());
+        // Путь к файлу интерфейс передать не может — только номер загрузки.
+        assert!(parse(r#"{"cmd":"download_open","path":"C:\Windows"}"#).is_err());
+        assert!(matches!(
+            parse(r#"{"cmd":"download_open","id":3}"#),
+            Ok(UiCmd::DownloadOpen { id: 3 })
+        ));
+        // Откуда качать обновление, решает Rust: у команды нет полей.
+        assert!(matches!(
+            parse(r#"{"cmd":"update_install"}"#),
+            Ok(UiCmd::UpdateInstall)
+        ));
+        assert!(
+            parse(r#"{"cmd":"layout","content":{"x":0,"y":0,"w":-5,"h":10},"ai":null}"#).is_err()
+        );
+        assert!(parse(r##"{"cmd":"theme_colors","window":"red","page":"#000000"}"##).is_err());
+        let huge = format!(
+            r#"{{"cmd":"navigate","input":"{}"}}"#,
+            "a".repeat(MAX_INPUT + 1)
+        );
+        assert!(parse(&huge).is_err());
+    }
+
+    #[test]
+    fn settings_tab_messages() {
+        assert!(matches!(
+            parse(r#"{"cmd":"open_settings"}"#),
+            Ok(UiCmd::OpenSettings)
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"settings_left"}"#),
+            Ok(UiCmd::SettingsLeft)
+        ));
+        let out = serde_json::to_string(&ToUi::SettingsLeave).unwrap_or_default();
+        assert_eq!(out, r#"{"type":"settings_leave"}"#);
+    }
+
+    #[test]
+    fn parses_hide_site() {
+        assert!(matches!(
+            parse(r#"{"cmd":"hide_site","url":"https://github.com","hidden":true}"#),
+            Ok(UiCmd::HideSite { url, hidden: true }) if url == "https://github.com"
+        ));
+        assert!(parse(r#"{"cmd":"hide_site","url":"https://github.com"}"#).is_err());
+        let long = format!(
+            r#"{{"cmd":"hide_site","url":"{}","hidden":true}}"#,
+            "a".repeat(3000)
+        );
+        assert!(parse(&long).is_err());
+    }
+
+    #[test]
+    fn parses_toggle_no_sleep() {
+        assert!(matches!(
+            parse(r#"{"cmd":"toggle_no_sleep","id":7}"#),
+            Ok(UiCmd::ToggleNoSleep { id: 7 })
+        ));
+        assert!(parse(r#"{"cmd":"toggle_no_sleep"}"#).is_err());
+    }
+
+    #[test]
+    fn parses_media() {
+        use crate::tabs::media::Action;
+        assert!(matches!(
+            parse(r#"{"cmd":"media","id":3}"#),
+            Ok(UiCmd::Media {
+                id: 3,
+                action: None
+            })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"media","id":3,"action":"next"}"#),
+            Ok(UiCmd::Media {
+                action: Some(Action::Next),
+                ..
+            })
+        ));
+        // Только известные кнопки.
+        assert!(parse(r#"{"cmd":"media","id":3,"action":"eval"}"#).is_err());
+        assert!(parse(r#"{"cmd":"media"}"#).is_err());
+    }
+
+    #[test]
+    fn parses_island_dock() {
+        assert!(matches!(
+            parse(r#"{"cmd":"island_dock","dock":{"cx":960,"top":30,"width":400}}"#),
+            Ok(UiCmd::IslandDock { dock: Some(_) })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"island_dock"}"#),
+            Ok(UiCmd::IslandDock { dock: None })
+        ));
+        // Ширина видео в разумных пределах, координаты — числа.
+        assert!(parse(r#"{"cmd":"island_dock","dock":{"cx":960,"top":30,"width":5}}"#).is_err());
+        assert!(parse(r#"{"cmd":"island_dock","dock":{"cx":-5,"top":30,"width":400}}"#).is_err());
+        // Карточка в боковой панели: верх чёлки не у края окна, но не ниже острова.
+        assert!(matches!(
+            parse(
+                r#"{"cmd":"island_dock","dock":{"cx":120,"top":120,"width":228,"notch_top":86}}"#
+            ),
+            Ok(UiCmd::IslandDock { dock: Some(_) })
+        ));
+        assert!(
+            parse(r#"{"cmd":"island_dock","dock":{"cx":120,"top":80,"width":228,"notch_top":86}}"#)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn parses_set_volume() {
+        assert!(matches!(
+            parse(r#"{"cmd":"set_volume","id":4,"volume":35}"#),
+            Ok(UiCmd::SetVolume { id: 4, volume: 35 })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"set_volume","id":4,"volume":0}"#),
+            Ok(UiCmd::SetVolume { volume: 0, .. })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"set_volume","id":4,"volume":100}"#),
+            Ok(UiCmd::SetVolume { volume: 100, .. })
+        ));
+        // Громче 100 % не бывает; дробь, минус, строка и пропуск — ошибка.
+        assert!(parse(r#"{"cmd":"set_volume","id":4,"volume":101}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_volume","id":4,"volume":300}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_volume","id":4,"volume":50.5}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_volume","id":4,"volume":-5}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_volume","id":4,"volume":"50"}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_volume","id":4}"#).is_err());
+        assert!(parse(r#"{"cmd":"set_volume","volume":50}"#).is_err());
+    }
+
+    #[test]
+    fn tab_menu_commands_take_only_an_id() {
+        assert!(matches!(
+            parse(r#"{"cmd":"reload_tab","id":1}"#),
+            Ok(UiCmd::ReloadTab { id: 1 })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"duplicate_tab","id":2}"#),
+            Ok(UiCmd::DuplicateTab { id: 2 })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"toggle_mute","id":3}"#),
+            Ok(UiCmd::ToggleMute { id: 3 })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"close_other_tabs","id":4}"#),
+            Ok(UiCmd::CloseOtherTabs { id: 4 })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"close_tabs_right","id":5}"#),
+            Ok(UiCmd::CloseTabsRight { id: 5 })
+        ));
+        // Без номера, с чужим номером вместо числа или с адресом — отказ.
+        assert!(parse(r#"{"cmd":"toggle_mute"}"#).is_err());
+        assert!(parse(r#"{"cmd":"close_tabs_right","id":-1}"#).is_err());
+        assert!(parse(r#"{"cmd":"duplicate_tab","id":"7"}"#).is_err());
+        assert!(parse(r#"{"cmd":"reload_tab","url":"view-source:https://a/"}"#).is_err());
+        // Действия страницы из интерфейса — только известные имена сочетаний.
+        assert!(matches!(
+            parse(r#"{"cmd":"hotkey","action":"view_source"}"#),
+            Ok(UiCmd::Hotkey { action }) if crate::ui::hotkeys::Hotkey::parse(&action).is_some()
+        ));
+    }
+
+    #[test]
+    fn translate_prefs_are_checked() {
+        let ok =
+            r#"{"cmd":"translate_prefs","prefs":{"to":"de","always":["en","fr"],"offer":false}}"#;
+        assert!(matches!(parse(ok), Ok(UiCmd::TranslatePrefs { prefs }) if prefs.to == "de"));
+        // Язык перевода — только из списка, коды — без мусора.
+        let bad_to = r#"{"cmd":"translate_prefs","prefs":{"to":"xx","always":[],"offer":true}}"#;
+        assert!(parse(bad_to).is_err());
+        let bad_code =
+            r#"{"cmd":"translate_prefs","prefs":{"to":"ru","always":["en\"><img>"],"offer":true}}"#;
+        assert!(parse(bad_code).is_err());
+        // Что и куда переводить, интерфейс не передаёт: только «переведи активную».
+        assert!(matches!(
+            parse(r#"{"cmd":"translate"}"#),
+            Ok(UiCmd::Translate)
+        ));
+    }
+
+    #[test]
+    fn parses_search_settings() {
+        use crate::tabs::omnibox::Engine;
+        let save = |extra: &str| {
+            parse(&format!(
+                r#"{{"cmd":"save_settings","settings":{{"appearance":{{}},"double_search":true,"ai_proxy":"","sleep_minutes":5,"live_tabs":3{extra}}}}}"#
+            ))
+        };
+        let engine = |extra: &str| match save(extra) {
+            Ok(UiCmd::SaveSettings { settings }) => Some(settings.search_engine),
+            _ => None,
+        };
+        assert_eq!(engine(r#","search_engine":"bing""#), Some(Engine::Bing));
+        // Старый интерфейс без поля и незнакомая система — DuckDuckGo.
+        assert_eq!(engine(""), Some(Engine::DuckDuckGo));
+        assert_eq!(
+            engine(r#","search_engine":"altavista""#),
+            Some(Engine::DuckDuckGo)
+        );
+        let long = format!(
+            r#","search_engine":"custom","search_custom":"https://a.b/?q=%s{}""#,
+            "x".repeat(crate::tabs::omnibox::MAX_TEMPLATE)
+        );
+        assert!(save(&long).is_err());
+    }
+
+    #[test]
+    fn parses_zoom_commands() {
+        use crate::tabs::zoom::Zoom;
+        assert!(matches!(
+            parse(r#"{"cmd":"zoom","step":"in"}"#),
+            Ok(UiCmd::Zoom { step: Zoom::In })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"zoom","step":"reset"}"#),
+            Ok(UiCmd::Zoom { step: Zoom::Reset })
+        ));
+        // Масштаб задаёт только Rust: число вместо ступени — отказ.
+        assert!(parse(r#"{"cmd":"zoom","step":"5"}"#).is_err());
+        assert!(parse(r#"{"cmd":"zoom","level":5}"#).is_err());
+        let bubble =
+            parse(r#"{"cmd":"zoom_bubble","rect":{"x":600,"y":44,"w":220,"h":46},"radius":12}"#);
+        assert!(
+            matches!(bubble, Ok(UiCmd::ZoomBubble { rect: Some(r), radius }) if r.w == 220.0 && radius == 12.0)
+        );
+        assert!(matches!(
+            parse(r#"{"cmd":"zoom_bubble","rect":null}"#),
+            Ok(UiCmd::ZoomBubble { rect: None, .. })
+        ));
+        assert!(
+            parse(r#"{"cmd":"zoom_bubble","rect":{"x":0,"y":0,"w":-1,"h":4},"radius":12}"#)
+                .is_err()
+        );
+        assert!(parse(r#"{"cmd":"zoom_bubble","rect":null,"radius":1000}"#).is_err());
+        let out = serde_json::to_string(&ToUi::Zoom { id: 3, zoom: 125 }).unwrap_or_default();
+        assert_eq!(out, r#"{"type":"zoom","id":3,"zoom":125}"#);
+    }
+
+    #[test]
+    fn parses_app_link_answer() {
+        assert!(matches!(
+            parse(r#"{"cmd":"app_link","id":4,"open":true,"always":true}"#),
+            Ok(UiCmd::AppLink {
+                id: 4,
+                open: true,
+                always: true
+            })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"app_link","id":4,"open":false}"#),
+            Ok(UiCmd::AppLink { always: false, .. })
+        ));
+        assert!(parse(r#"{"cmd":"app_link","open":true}"#).is_err());
+    }
+
+    #[test]
+    fn parses_bug_report() {
+        assert!(matches!(
+            parse(r#"{"cmd":"report","text":"вкладка не грузится","log":true}"#),
+            Ok(UiCmd::Report { text, log: true }) if text == "вкладка не грузится"
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"report_info"}"#),
+            Ok(UiCmd::ReportInfo)
+        ));
+        // Журнал читает Rust: интерфейс передаёт только «приложить или нет».
+        assert!(parse(r#"{"cmd":"report","text":"x"}"#).is_err());
+        assert!(parse(r#"{"cmd":"report","text":"x","log":"C:\\light-browser.log"}"#).is_err());
+        let empty = parse(r#"{"cmd":"report","text":"  \n ","log":false}"#);
+        assert!(matches!(&empty, Err(e) if e.user_text() == Some("Опишите, что не работает")));
+        let long = format!(
+            r#"{{"cmd":"report","text":"{}","log":false}}"#,
+            "a".repeat(crate::reports::MAX_USER_TEXT + 1)
+        );
+        assert!(matches!(parse(&long), Err(e) if e.user_text() == Some("Слишком длинный текст")));
+        let out = serde_json::to_string(&ToUi::Reported { done: true }).unwrap_or_default();
+        assert_eq!(out, r#"{"type":"reported","done":true}"#);
+    }
+
+    #[test]
+    fn crash_reports_setting_is_optional() {
+        let save = |extra: &str| match parse(&format!(
+            r#"{{"cmd":"save_settings","settings":{{"appearance":{{}},"double_search":true,"ai_proxy":"","sleep_minutes":5,"live_tabs":3{extra}}}}}"#
+        )) {
+            Ok(UiCmd::SaveSettings { settings }) => Some(settings.crash_reports),
+            _ => None,
+        };
+        assert_eq!(save(""), Some(None));
+        assert_eq!(save(r#","crash_reports":false"#), Some(Some(false)));
+        let mut s = crate::settings::Settings::default();
+        assert!(s.crash_reports, "по умолчанию включено");
+        if let Ok(UiCmd::SaveSettings { settings }) = parse(
+            r#"{"cmd":"save_settings","settings":{"appearance":{},"double_search":true,"ai_proxy":"","sleep_minutes":5,"live_tabs":3,"crash_reports":false}}"#,
+        ) {
+            s.apply(settings);
+        }
+        assert!(!s.crash_reports);
+    }
+
+    #[test]
+    fn parses_hex() {
+        assert_eq!(parse_hex("#1a2B3c"), Some((0x1a, 0x2b, 0x3c, 255)));
+        assert_eq!(parse_hex("#12345"), None);
+        assert_eq!(parse_hex("123456"), None);
+    }
+}

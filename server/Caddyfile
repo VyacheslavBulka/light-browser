@@ -1,0 +1,20 @@
+# Caddy получит HTTPS-сертификат на это имя автоматически.
+# __DOMAIN__ подставит deploy.sh (по умолчанию 179-254-172-240.sslip.io —
+# это DNS, который указывает на IP сервера, отдельный домен не нужен).
+__DOMAIN__ {
+	encode gzip
+	# Отчёт об ошибке — до 64 КБ (сам stats.py больше не примет).
+	handle /r {
+		request_body {
+			max_size 80KB
+		}
+		reverse_proxy 127.0.0.1:8787
+	}
+	# Пинг — меньше 200 байт; большие тела не пропускаем дальше Caddy.
+	handle {
+		request_body {
+			max_size 4KB
+		}
+		reverse_proxy 127.0.0.1:8787
+	}
+}

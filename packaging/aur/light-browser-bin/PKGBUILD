@@ -1,0 +1,36 @@
+# Maintainer: Light Browser contributors <192708983+mylifeitsbest@users.noreply.github.com>
+# Готовый бинарник из релиза на GitHub (архив light-browser-linux-x86_64.tar.gz).
+# Сборка из исходников — packaging/arch/PKGBUILD (пакет light-browser).
+# После правки: makepkg --printsrcinfo > .SRCINFO (CI сверяет их).
+pkgname=light-browser-bin
+_pkgname=light-browser
+pkgver=0.5.5
+pkgrel=1
+pkgdesc='Lightweight Rust browser with DuckDuckGo and a Google AI Mode side panel (prebuilt binary)'
+arch=('x86_64')
+url='https://github.com/mylifeitsbest/light-browser'
+license=('custom')
+# Видео: H.264/HEVC/AAC (mp4) декодирует gst-libav, VP8/VP9 — gst-plugins-good. Без них
+# WebKitGTK показывает вместо видео чёрный прямоугольник.
+# Библиотеки — по DT_NEEDED бинарника (libdbus-1 тянет tao); xdg-utils и curl — внешние команды.
+depends=('webkit2gtk-4.1' 'gtk3' 'libsoup3' 'glib2' 'cairo' 'gdk-pixbuf2' 'dbus' 'gcc-libs' 'glibc'
+         'xdg-utils' 'hicolor-icon-theme' 'curl' 'gst-plugins-good' 'gst-libav')
+provides=("$_pkgname=$pkgver")
+conflicts=("$_pkgname")
+# Бинарник в архиве уже без отладочных символов.
+options=('!strip' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/light-browser-linux-x86_64.tar.gz")
+sha256sums=('7191c960a49e5713117729196ea414bbe9cf9cff496122e90ebaccdb1e4b0633')
+
+package() {
+  cd light-browser
+  install -Dm755 light-browser "$pkgdir/usr/bin/light-browser"
+  install -Dm644 light-browser.desktop "$pkgdir/usr/share/applications/light-browser.desktop"
+  install -Dm644 icons/light-browser.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/light-browser.svg"
+  local size
+  for size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "icons/light-browser-$size.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/light-browser.png"
+  done
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$_pkgname/README.md"
+}

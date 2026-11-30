@@ -1,0 +1,22 @@
+[Unit]
+Description=Light Browser stats collector
+After=network.target
+
+[Service]
+# Служба работает под одноразовым непривилегированным пользователем, база — в
+# /var/lib/light-browser-stats (создаёт systemd). Секретный ключ панели — в env-файле.
+DynamicUser=yes
+StateDirectory=light-browser-stats
+EnvironmentFile=/etc/light-browser-stats.env
+Environment=LIGHT_BROWSER_STATS_DB=/var/lib/light-browser-stats/stats.db
+Environment=LIGHT_BROWSER_STATS_HOST=127.0.0.1
+Environment=LIGHT_BROWSER_STATS_PORT=8787
+ExecStart=/usr/bin/python3 /opt/light-browser-stats/stats.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
