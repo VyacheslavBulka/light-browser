@@ -103,9 +103,3 @@ cargo build --release  # релизный exe
 
 Развиваю и публикую эту сборку я — **VyacheslavBulka**.  
 Исходный проект Light Browser написан автором **mylifeitsbest**; здесь — моя ветка с доработками (пароли, история, обновления, UI и прочее).
-
-## Связь со мной
-
-- Telegram: [@senzor1x](https://t.me/senzor1x)
-- Telegram (запасной): [@senzoriixas](https://t.me/senzoriixas)
-- Email: [zopak929@gmail.com](mailto:zopak929@gmail.com)
